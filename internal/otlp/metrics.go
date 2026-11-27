@@ -45,6 +45,26 @@ var (
 	// Processing time of requests in seconds.
 	requestDuration *prometheus.HistogramVec
 
+	// Largest nesting depth seen in a single request so far.
+	nestingDepthMax = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "otlp_stats_collector",
+			Name:      "message_nesting_depth_max",
+			Help:      "Maximum nesting depth seen in a single OTLP request.",
+		},
+		[]string{"signal"},
+	)
+
+	// Largest number of elements seen in a single request so far.
+	recordsPerRequestMax = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "otlp_stats_collector",
+			Name:      "records_per_request_max",
+			Help:      "Maximum number of elements (spans/metrics/log records) seen in a single OTLP request.",
+		},
+		[]string{"signal"},
+	)
+
 	// Number of rejected requests per reason.
 	errorsTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
@@ -178,6 +198,22 @@ func RecordStats(signal string, payloadSize int64, elements int, depth int) {
 	payloadBytes.WithLabelValues(signal).Observe(float64(payloadSize))
 	nestingDepth.WithLabelValues(signal).Observe(float64(depth))
 	recordsPerRequest.WithLabelValues(signal).Observe(float64(elements))
+	g := recordsPerRequestMax.WithLabelValues(signal)
+	if float64(elements) > gaugeVal(g) {
+		g.Set(float64(elements))
+	}
+	d := nestingDepthMax.WithLabelValues(signal)
+	if float64(depth) > gaugeVal(d) {
+		d.Set(float64(depth))
+	}
+}
+
+func gaugeVal(g prometheus.Gauge) float64 {
+	var m dto.Metric
+	if err := g.Write(&m); err != nil {
+		return 0
+	}
+	return m.GetGauge().GetValue()
 }
 
 // SignalStats holds the current metric values for one signal type.

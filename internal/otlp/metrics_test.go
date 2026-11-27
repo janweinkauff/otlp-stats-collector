@@ -44,7 +44,7 @@ func TestRecordsPerRequestHistogram(t *testing.T) {
 	signal := "traces"
 	before := histogramCount(t, recordsPerRequest.WithLabelValues(signal).(prometheus.Histogram))
 
-	// 3 Elemente -> landet im Bucket "<= 5"
+	// 3 elements -> lands in the "<= 5" bucket
 	RecordStats(signal, 64, 3, 2)
 
 	var m dto.Metric
@@ -58,7 +58,7 @@ func TestRecordsPerRequestHistogram(t *testing.T) {
 	if got := h.GetSampleSum(); got != 3 {
 		t.Fatalf("sample sum: expected 3, got %v", got)
 	}
-	// kumulativer Count im Bucket <= 5 muss mindestens 1 sein
+	// cumulative count in bucket <= 5 must be at least 1
 	found := false
 	for _, b := range h.GetBucket() {
 		if b.GetUpperBound() == 5 && b.GetCumulativeCount() >= 1 {
@@ -132,6 +132,27 @@ func TestConfigureHistogramBucketsNilKeepsDefaults(t *testing.T) {
 		if b.GetUpperBound() != DefaultRecordsBuckets[i] {
 			t.Fatalf("bucket %d: expected upper bound %v, got %v", i, DefaultRecordsBuckets[i], b.GetUpperBound())
 		}
+	}
+}
+
+func TestRecordsPerRequestMax(t *testing.T) {
+	signal := "metrics"
+	RecordStats(signal, 10, 7, 1)
+	RecordStats(signal, 10, 3, 1) // smaller -> max stays
+	RecordStats(signal, 10, 42, 1)
+	g := recordsPerRequestMax.WithLabelValues(signal)
+	if got := gaugeVal(g); got != 42 {
+		t.Fatalf("records_per_request_max: expected 42, got %v", got)
+	}
+}
+
+func TestNestingDepthMax(t *testing.T) {
+	signal := "logs"
+	RecordStats(signal, 10, 1, 6)
+	RecordStats(signal, 10, 1, 2) // smaller -> max stays
+	RecordStats(signal, 10, 1, 8)
+	if got := gaugeVal(nestingDepthMax.WithLabelValues(signal)); got != 8 {
+		t.Fatalf("message_nesting_depth_max: expected 8, got %v", got)
 	}
 }
 
