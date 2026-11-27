@@ -33,6 +33,12 @@ func main() {
 	recordsBucketsFlag := flag.String("records-buckets", "", "comma-separated buckets for records_per_request histogram (default "+otlp.FormatBuckets(otlp.DefaultRecordsBuckets)+")")
 	durationBucketsFlag := flag.String("duration-buckets", "", "comma-separated buckets for request_duration_seconds histogram (default "+otlp.FormatBuckets(otlp.DefaultDurationBuckets)+")")
 	flag.Parse()
+	// Flags take precedence over environment variables.
+	configPath = ptr(flagOrEnv(*configPath, "OTLP_CONFIG"))
+	payloadBucketsFlag = ptr(flagOrEnv(*payloadBucketsFlag, "OTLP_PAYLOAD_BUCKETS"))
+	depthBucketsFlag = ptr(flagOrEnv(*depthBucketsFlag, "OTLP_DEPTH_BUCKETS"))
+	recordsBucketsFlag = ptr(flagOrEnv(*recordsBucketsFlag, "OTLP_RECORDS_BUCKETS"))
+	durationBucketsFlag = ptr(flagOrEnv(*durationBucketsFlag, "OTLP_DURATION_BUCKETS"))
 	payloadBuckets, err := otlp.ParseBuckets(*payloadBucketsFlag)
 	if err != nil {
 		slog.Error("invalid -payload-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultPayloadBuckets))
@@ -197,3 +203,13 @@ func handleLogs(w http.ResponseWriter, r *http.Request) {
 func decode(body []byte, msg proto.Message) error {
 	return proto.Unmarshal(body, msg)
 }
+
+// flagOrEnv returns the flag value if set, otherwise the environment variable.
+func flagOrEnv(flagVal, envKey string) string {
+	if flagVal != "" {
+		return flagVal
+	}
+	return os.Getenv(envKey)
+}
+
+func ptr(s string) *string { return &s }

@@ -48,15 +48,17 @@ go run .
 
 ### Flags
 
-| Flag | Default | Description |
-|---|---|---|
-| `-config` | _(empty)_ | Path to YAML config with custom metrics |
-| `-payload-buckets` | `64,128,...,262144` | Comma-separated buckets for `payload_bytes` |
-| `-depth-buckets` | `1,2,...,8` | Comma-separated buckets for `message_nesting_depth` |
-| `-records-buckets` | `1,5,10,25,50,100,250,500,1000` | Comma-separated buckets for `records_per_request` |
-| `-duration-buckets` | `0.005,0.01,...,10` | Comma-separated buckets for `request_duration_seconds` |
+| Flag | Env var | Default | Description |
+|---|---|---|---|
+| `-config` | `OTLP_CONFIG` | _(empty)_ | Path to YAML config with custom metrics |
+| `-payload-buckets` | `OTLP_PAYLOAD_BUCKETS` | `64,128,...,262144` | Comma-separated buckets for `payload_bytes` |
+| `-depth-buckets` | `OTLP_DEPTH_BUCKETS` | `1,2,...,8` | Comma-separated buckets for `message_nesting_depth` |
+| `-records-buckets` | `OTLP_RECORDS_BUCKETS` | `1,5,10,25,50,100,250,500,1000` | Comma-separated buckets for `records_per_request` |
+| `-duration-buckets` | `OTLP_DURATION_BUCKETS` | `0.005,0.01,...,10` | Comma-separated buckets for `request_duration_seconds` |
 
-Example: `go run . -records-buckets "1,10,100,1000,10000"`
+Flags take precedence over environment variables.
+
+Example: `go run . -records-buckets "1,10,100,1000,10000"` or `OTLP_RECORDS_BUCKETS="1,10,100,1000,10000" go run .`
 
 Run tests, lint and build:
 

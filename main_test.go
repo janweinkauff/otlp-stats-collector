@@ -160,6 +160,22 @@ func TestHandleStatsWrongMethod(t *testing.T) {
 		t.Fatalf("expected 405, got %d", rec.Code)
 	}
 }
+func TestFlagOrEnv(t *testing.T) {
+	t.Setenv("OTLP_TEST_VAR", "from-env")
+	// flag wins over env
+	if got := flagOrEnv("from-flag", "OTLP_TEST_VAR"); got != "from-flag" {
+		t.Fatalf("expected flag to win, got %q", got)
+	}
+	// env fallback when flag is empty
+	if got := flagOrEnv("", "OTLP_TEST_VAR"); got != "from-env" {
+		t.Fatalf("expected env value, got %q", got)
+	}
+	// neither set -> empty
+	if got := flagOrEnv("", "OTLP_TEST_UNSET"); got != "" {
+		t.Fatalf("expected empty string, got %q", got)
+	}
+}
+
 func post(t *testing.T, handler http.HandlerFunc, path string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(body)))
