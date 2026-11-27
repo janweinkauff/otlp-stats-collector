@@ -3,6 +3,7 @@ package otlp
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -118,7 +119,7 @@ func TestFormatBuckets(t *testing.T) {
 
 func TestConfigureHistogramBucketsNilKeepsDefaults(t *testing.T) {
 	// nil slices must not change the configured buckets
-	ConfigureHistogramBuckets(nil, nil, nil)
+	ConfigureHistogramBuckets(nil, nil, nil, nil)
 	var m dto.Metric
 	if err := recordsPerRequest.WithLabelValues("traces").(prometheus.Histogram).Write(&m); err != nil {
 		t.Fatal(err)
@@ -131,6 +132,31 @@ func TestConfigureHistogramBucketsNilKeepsDefaults(t *testing.T) {
 		if b.GetUpperBound() != DefaultRecordsBuckets[i] {
 			t.Fatalf("bucket %d: expected upper bound %v, got %v", i, DefaultRecordsBuckets[i], b.GetUpperBound())
 		}
+	}
+}
+
+func TestRecordError(t *testing.T) {
+	before := counterVal(t, errorsTotal.WithLabelValues("invalid_protobuf"))
+	RecordError("invalid_protobuf")
+	RecordError("invalid_protobuf")
+	if got := counterVal(t, errorsTotal.WithLabelValues("invalid_protobuf")) - before; got != 2 {
+		t.Fatalf("errors_total: expected +2, got %v", got)
+	}
+}
+
+func TestRecordRequestDuration(t *testing.T) {
+	before := histogramCount(t, requestDuration.WithLabelValues("logs").(prometheus.Histogram))
+	RecordRequestDuration("logs", 50*time.Millisecond)
+	h := requestDuration.WithLabelValues("logs").(prometheus.Histogram)
+	if got := histogramCount(t, h) - before; got != 1 {
+		t.Fatalf("request_duration_seconds count: expected +1, got %v", got)
+	}
+	var m dto.Metric
+	if err := h.Write(&m); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.GetHistogram().GetSampleSum(); got < 0.049 || got > 0.051 {
+		t.Fatalf("sample sum: expected ~0.05, got %v", got)
 	}
 }
 

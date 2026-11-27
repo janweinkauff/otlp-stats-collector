@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -40,26 +41,41 @@ var (
 
 	// Number of elements (spans/metrics/log records) per request.
 	recordsPerRequest *prometheus.HistogramVec
+
+	// Processing time of requests in seconds.
+	requestDuration *prometheus.HistogramVec
+
+	// Number of rejected requests per reason.
+	errorsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "otlp_stats_collector",
+			Name:      "errors_total",
+			Help:      "Number of rejected OTLP requests per reason.",
+		},
+		[]string{"reason"}, // invalid_protobuf | read_error | method_not_allowed
+	)
 )
 
 // Default histogram buckets, used when ConfigureHistogramBuckets is not called.
 var (
-	DefaultPayloadBuckets = prometheus.ExponentialBuckets(64, 2, 12) // 64B .. ~256KB
-	DefaultDepthBuckets   = []float64{1, 2, 3, 4, 5, 6, 7, 8}
-	DefaultRecordsBuckets = []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000}
+	DefaultPayloadBuckets  = prometheus.ExponentialBuckets(64, 2, 12) // 64B .. ~256KB
+	DefaultDepthBuckets    = []float64{1, 2, 3, 4, 5, 6, 7, 8}
+	DefaultRecordsBuckets  = []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000}
+	DefaultDurationBuckets = prometheus.DefBuckets // 5ms .. 10s
 )
 
 var (
 	payloadBuckets  = DefaultPayloadBuckets
 	depthBuckets    = DefaultDepthBuckets
 	recordsBuckets  = DefaultRecordsBuckets
+	durationBuckets = DefaultDurationBuckets
 	metricsInitOnce sync.Once
 )
 
 // ConfigureHistogramBuckets overrides the histogram buckets. It must be called
 // before the first RecordStats/StatsSnapshot call (e.g. right after flag parsing).
 // Nil slices keep the defaults.
-func ConfigureHistogramBuckets(payload, depth, records []float64) {
+func ConfigureHistogramBuckets(payload, depth, records, duration []float64) {
 	if payload != nil {
 		payloadBuckets = payload
 	}
@@ -68,6 +84,9 @@ func ConfigureHistogramBuckets(payload, depth, records []float64) {
 	}
 	if records != nil {
 		recordsBuckets = records
+	}
+	if duration != nil {
+		durationBuckets = duration
 	}
 }
 
@@ -127,8 +146,28 @@ func initMetrics() {
 			},
 			[]string{"signal"},
 		)
-		prometheus.MustRegister(payloadBytes, nestingDepth, recordsPerRequest)
+		requestDuration = prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Namespace: "otlp_stats_collector",
+				Name:      "request_duration_seconds",
+				Help:      "Processing time of OTLP requests in seconds.",
+				Buckets:   durationBuckets,
+			},
+			[]string{"signal"},
+		)
+		prometheus.MustRegister(payloadBytes, nestingDepth, recordsPerRequest, requestDuration)
 	})
+}
+
+// RecordError increments the error counter for the given reason.
+func RecordError(reason string) {
+	errorsTotal.WithLabelValues(reason).Inc()
+}
+
+// RecordRequestDuration observes the processing time of a request.
+func RecordRequestDuration(signal string, d time.Duration) {
+	initMetrics()
+	requestDuration.WithLabelValues(signal).Observe(d.Seconds())
 }
 
 // RecordStats updates all metrics for a request.

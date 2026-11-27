@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"otlp-stats-collector/internal/otlp"
 
@@ -30,6 +31,7 @@ func main() {
 	payloadBucketsFlag := flag.String("payload-buckets", "", "comma-separated buckets for payload_bytes histogram (default "+otlp.FormatBuckets(otlp.DefaultPayloadBuckets)+")")
 	depthBucketsFlag := flag.String("depth-buckets", "", "comma-separated buckets for message_nesting_depth histogram (default "+otlp.FormatBuckets(otlp.DefaultDepthBuckets)+")")
 	recordsBucketsFlag := flag.String("records-buckets", "", "comma-separated buckets for records_per_request histogram (default "+otlp.FormatBuckets(otlp.DefaultRecordsBuckets)+")")
+	durationBucketsFlag := flag.String("duration-buckets", "", "comma-separated buckets for request_duration_seconds histogram (default "+otlp.FormatBuckets(otlp.DefaultDurationBuckets)+")")
 	flag.Parse()
 	payloadBuckets, err := otlp.ParseBuckets(*payloadBucketsFlag)
 	if err != nil {
@@ -46,7 +48,12 @@ func main() {
 		slog.Error("invalid -records-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultRecordsBuckets))
 		os.Exit(1)
 	}
-	otlp.ConfigureHistogramBuckets(payloadBuckets, depthBuckets, recordsBuckets)
+	durationBuckets, err := otlp.ParseBuckets(*durationBucketsFlag)
+	if err != nil {
+		slog.Error("invalid -duration-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultDurationBuckets))
+		os.Exit(1)
+	}
+	otlp.ConfigureHistogramBuckets(payloadBuckets, depthBuckets, recordsBuckets, durationBuckets)
 	if err := otlp.LoadCustomRules(*configPath); err != nil {
 		slog.Error("failed to load custom metrics config", "error", err)
 		os.Exit(1)
@@ -84,17 +91,22 @@ func handleStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleTraces(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	defer func() { otlp.RecordRequestDuration("traces", time.Since(start)) }()
 	if r.Method != http.MethodPost {
+		otlp.RecordError("method_not_allowed")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		otlp.RecordError("read_error")
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	req := &collectortrace.ExportTraceServiceRequest{}
 	if err := decode(body, req); err != nil {
+		otlp.RecordError("invalid_protobuf")
 		http.Error(w, "invalid protobuf: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -113,17 +125,22 @@ func handleTraces(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleMetrics(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	defer func() { otlp.RecordRequestDuration("metrics", time.Since(start)) }()
 	if r.Method != http.MethodPost {
+		otlp.RecordError("method_not_allowed")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		otlp.RecordError("read_error")
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	req := &collectormetrics.ExportMetricsServiceRequest{}
 	if err := decode(body, req); err != nil {
+		otlp.RecordError("invalid_protobuf")
 		http.Error(w, "invalid protobuf: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -143,17 +160,22 @@ func handleMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleLogs(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	defer func() { otlp.RecordRequestDuration("logs", time.Since(start)) }()
 	if r.Method != http.MethodPost {
+		otlp.RecordError("method_not_allowed")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		otlp.RecordError("read_error")
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	req := &collectorlogs.ExportLogsServiceRequest{}
 	if err := decode(body, req); err != nil {
+		otlp.RecordError("invalid_protobuf")
 		http.Error(w, "invalid protobuf: "+err.Error(), http.StatusBadRequest)
 		return
 	}

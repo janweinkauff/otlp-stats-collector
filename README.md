@@ -27,6 +27,8 @@ All metrics carry a `signal` label (`traces` | `metrics` | `logs`).
 | `otlp_stats_collector_payload_bytes` | Histogram | Request payload size in bytes (64 B – 256 KB) |
 | `otlp_stats_collector_message_nesting_depth` | Histogram | Nesting depth of the OTLP message (Resource → Scope → Items → Attributes) |
 | `otlp_stats_collector_records_per_request` | Histogram | Elements per request (spans / metrics / log records, buckets 1–1000) |
+| `otlp_stats_collector_request_duration_seconds` | Histogram | Processing time of requests in seconds |
+| `otlp_stats_collector_errors_total` | Counter | Rejected requests, labeled by `reason` (`invalid_protobuf`, `read_error`, `method_not_allowed`) |
 
 Rates per second can be derived in PromQL, e.g.:
 
@@ -50,6 +52,7 @@ go run .
 | `-payload-buckets` | `64,128,...,262144` | Comma-separated buckets for `payload_bytes` |
 | `-depth-buckets` | `1,2,...,8` | Comma-separated buckets for `message_nesting_depth` |
 | `-records-buckets` | `1,5,10,25,50,100,250,500,1000` | Comma-separated buckets for `records_per_request` |
+| `-duration-buckets` | `0.005,0.01,...,10` | Comma-separated buckets for `request_duration_seconds` |
 
 Example: `go run . -records-buckets "1,10,100,1000,10000"`
 
