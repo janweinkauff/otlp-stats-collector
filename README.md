@@ -103,8 +103,12 @@ startup by the service itself.
 
 ## Docker
 
+The image is built and pushed to GHCR on every push to `main` and on `v*` tags
+(`.github/workflows/docker.yml`):
+
 ```bash
-docker build -t otlp-stats-collector:latest .
+docker pull ghcr.io/janweinkauff/otlp-stats-collector:latest
+docker build -t otlp-stats-collector:latest .   # local build
 ```
 
 ## Kubernetes

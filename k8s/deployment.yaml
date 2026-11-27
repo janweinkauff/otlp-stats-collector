@@ -20,8 +20,8 @@ spec:
     spec:
       containers:
         - name: otlp-stats-collector
-          image: otlp-stats-collector:latest
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/janweinkauff/otlp-stats-collector:latest
+          imagePullPolicy: Always
           ports:
             - name: otlp-http
               containerPort: 4318
