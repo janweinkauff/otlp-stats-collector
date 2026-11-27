@@ -27,7 +27,26 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
 
 	configPath := flag.String("config", "", "path to YAML config with custom metrics")
+	payloadBucketsFlag := flag.String("payload-buckets", "", "comma-separated buckets for payload_bytes histogram (default "+otlp.FormatBuckets(otlp.DefaultPayloadBuckets)+")")
+	depthBucketsFlag := flag.String("depth-buckets", "", "comma-separated buckets for message_nesting_depth histogram (default "+otlp.FormatBuckets(otlp.DefaultDepthBuckets)+")")
+	recordsBucketsFlag := flag.String("records-buckets", "", "comma-separated buckets for records_per_request histogram (default "+otlp.FormatBuckets(otlp.DefaultRecordsBuckets)+")")
 	flag.Parse()
+	payloadBuckets, err := otlp.ParseBuckets(*payloadBucketsFlag)
+	if err != nil {
+		slog.Error("invalid -payload-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultPayloadBuckets))
+		os.Exit(1)
+	}
+	depthBuckets, err := otlp.ParseBuckets(*depthBucketsFlag)
+	if err != nil {
+		slog.Error("invalid -depth-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultDepthBuckets))
+		os.Exit(1)
+	}
+	recordsBuckets, err := otlp.ParseBuckets(*recordsBucketsFlag)
+	if err != nil {
+		slog.Error("invalid -records-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultRecordsBuckets))
+		os.Exit(1)
+	}
+	otlp.ConfigureHistogramBuckets(payloadBuckets, depthBuckets, recordsBuckets)
 	if err := otlp.LoadCustomRules(*configPath); err != nil {
 		slog.Error("failed to load custom metrics config", "error", err)
 		os.Exit(1)

@@ -42,6 +42,17 @@ make run
 go run .
 ```
 
+### Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `-config` | _(empty)_ | Path to YAML config with custom metrics |
+| `-payload-buckets` | `64,128,...,262144` | Comma-separated buckets for `payload_bytes` |
+| `-depth-buckets` | `1,2,...,8` | Comma-separated buckets for `message_nesting_depth` |
+| `-records-buckets` | `1,5,10,25,50,100,250,500,1000` | Comma-separated buckets for `records_per_request` |
+
+Example: `go run . -records-buckets "1,10,100,1000,10000"`
+
 Run tests, lint and build:
 
 ```bash

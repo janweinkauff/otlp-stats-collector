@@ -1,6 +1,11 @@
 package otlp
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	dto "github.com/prometheus/client_model/go"
@@ -28,41 +33,107 @@ var (
 	)
 
 	// Payload size of requests in bytes.
-	payloadBytes = promauto.NewHistogramVec(
-		prometheus.HistogramOpts{
-			Namespace: "otlp_stats_collector",
-			Name:      "payload_bytes",
-			Help:      "Size of OTLP request payloads in bytes.",
-			Buckets:   prometheus.ExponentialBuckets(64, 2, 12), // 64B .. ~256KB
-		},
-		[]string{"signal"},
-	)
+	payloadBytes *prometheus.HistogramVec
 
 	// Maximum nesting depth of received OTLP messages.
-	nestingDepth = promauto.NewHistogramVec(
-		prometheus.HistogramOpts{
-			Namespace: "otlp_stats_collector",
-			Name:      "message_nesting_depth",
-			Help:      "Nesting depth of the OTLP message (Resource -> Scope -> Items -> Attribute).",
-			Buckets:   []float64{1, 2, 3, 4, 5, 6, 7, 8},
-		},
-		[]string{"signal"},
-	)
+	nestingDepth *prometheus.HistogramVec
 
 	// Number of elements (spans/metrics/log records) per request.
-	recordsPerRequest = promauto.NewHistogramVec(
-		prometheus.HistogramOpts{
-			Namespace: "otlp_stats_collector",
-			Name:      "records_per_request",
-			Help:      "Distribution of elements per OTLP request.",
-			Buckets:   []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000},
-		},
-		[]string{"signal"},
-	)
+	recordsPerRequest *prometheus.HistogramVec
 )
+
+// Default histogram buckets, used when ConfigureHistogramBuckets is not called.
+var (
+	DefaultPayloadBuckets = prometheus.ExponentialBuckets(64, 2, 12) // 64B .. ~256KB
+	DefaultDepthBuckets   = []float64{1, 2, 3, 4, 5, 6, 7, 8}
+	DefaultRecordsBuckets = []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000}
+)
+
+var (
+	payloadBuckets  = DefaultPayloadBuckets
+	depthBuckets    = DefaultDepthBuckets
+	recordsBuckets  = DefaultRecordsBuckets
+	metricsInitOnce sync.Once
+)
+
+// ConfigureHistogramBuckets overrides the histogram buckets. It must be called
+// before the first RecordStats/StatsSnapshot call (e.g. right after flag parsing).
+// Nil slices keep the defaults.
+func ConfigureHistogramBuckets(payload, depth, records []float64) {
+	if payload != nil {
+		payloadBuckets = payload
+	}
+	if depth != nil {
+		depthBuckets = depth
+	}
+	if records != nil {
+		recordsBuckets = records
+	}
+}
+
+// FormatBuckets renders a bucket slice as comma-separated string, e.g. "1,5,10".
+func FormatBuckets(buckets []float64) string {
+	parts := make([]string, len(buckets))
+	for i, b := range buckets {
+		parts[i] = strconv.FormatFloat(b, 'g', -1, 64)
+	}
+	return strings.Join(parts, ",")
+}
+
+// ParseBuckets parses a comma-separated list of bucket upper bounds, e.g. "1,5,10".
+func ParseBuckets(s string) ([]float64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]float64, 0, len(parts))
+	for _, p := range parts {
+		v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+		if err != nil || v <= 0 {
+			return nil, fmt.Errorf("invalid bucket value %q", p)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func initMetrics() {
+	metricsInitOnce.Do(func() {
+		payloadBytes = prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Namespace: "otlp_stats_collector",
+				Name:      "payload_bytes",
+				Help:      "Size of OTLP request payloads in bytes.",
+				Buckets:   payloadBuckets,
+			},
+			[]string{"signal"},
+		)
+		nestingDepth = prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Namespace: "otlp_stats_collector",
+				Name:      "message_nesting_depth",
+				Help:      "Nesting depth of the OTLP message (Resource -> Scope -> Items -> Attribute).",
+				Buckets:   depthBuckets,
+			},
+			[]string{"signal"},
+		)
+		recordsPerRequest = prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Namespace: "otlp_stats_collector",
+				Name:      "records_per_request",
+				Help:      "Distribution of elements per OTLP request.",
+				Buckets:   recordsBuckets,
+			},
+			[]string{"signal"},
+		)
+		prometheus.MustRegister(payloadBytes, nestingDepth, recordsPerRequest)
+	})
+}
 
 // RecordStats updates all metrics for a request.
 func RecordStats(signal string, payloadSize int64, elements int, depth int) {
+	initMetrics()
 	requestsTotal.WithLabelValues(signal).Inc()
 	signalTotal.WithLabelValues(signal).Add(float64(elements))
 	payloadBytes.WithLabelValues(signal).Observe(float64(payloadSize))
@@ -82,6 +153,7 @@ type SignalStats struct {
 
 // StatsSnapshot returns the current values of all metrics grouped by signal.
 func StatsSnapshot() map[string]SignalStats {
+	initMetrics()
 	out := map[string]SignalStats{}
 	for _, signal := range []string{"traces", "metrics", "logs"} {
 		var reqM, sigM, payM, depM dto.Metric

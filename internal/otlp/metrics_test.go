@@ -1,11 +1,17 @@
 package otlp
 
 import (
+	"os"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 )
+
+func TestMain(m *testing.M) {
+	initMetrics()
+	os.Exit(m.Run())
+}
 
 func TestRecordStats(t *testing.T) {
 	beforeReq := counterVal(t, requestsTotal.WithLabelValues("logs"))
@@ -62,6 +68,100 @@ func TestRecordsPerRequestHistogram(t *testing.T) {
 		t.Fatalf("expected observation in bucket <= 5, buckets: %v", h.GetBucket())
 	}
 }
+func TestParseBuckets(t *testing.T) {
+	got, err := ParseBuckets("1, 5,10 ,25")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []float64{1, 5, 10, 25}
+	if len(got) != len(want) {
+		t.Fatalf("expected %v, got %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("expected %v, got %v", want, got)
+		}
+	}
+	if got, err := ParseBuckets(""); err != nil || got != nil {
+		t.Fatalf("empty string: expected nil, nil; got %v, %v", got, err)
+	}
+	if _, err := ParseBuckets("1,abc,3"); err == nil {
+		t.Fatal("expected error for non-numeric bucket")
+	}
+	if _, err := ParseBuckets("1,-5,3"); err == nil {
+		t.Fatal("expected error for negative bucket")
+	}
+}
+
+func TestFormatBuckets(t *testing.T) {
+	if got := FormatBuckets([]float64{1, 5, 10.5}); got != "1,5,10.5" {
+		t.Fatalf("expected %q, got %q", "1,5,10.5", got)
+	}
+	if got := FormatBuckets(nil); got != "" {
+		t.Fatalf("expected empty string, got %q", got)
+	}
+	// round-trip with ParseBuckets
+	in := []float64{1, 64, 262144}
+	got, err := ParseBuckets(FormatBuckets(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(in) {
+		t.Fatalf("round-trip: expected %v, got %v", in, got)
+	}
+	for i := range in {
+		if got[i] != in[i] {
+			t.Fatalf("round-trip: expected %v, got %v", in, got)
+		}
+	}
+}
+
+func TestConfigureHistogramBucketsNilKeepsDefaults(t *testing.T) {
+	// nil slices must not change the configured buckets
+	ConfigureHistogramBuckets(nil, nil, nil)
+	var m dto.Metric
+	if err := recordsPerRequest.WithLabelValues("traces").(prometheus.Histogram).Write(&m); err != nil {
+		t.Fatal(err)
+	}
+	buckets := m.GetHistogram().GetBucket()
+	if len(buckets) != len(DefaultRecordsBuckets) {
+		t.Fatalf("expected %d default buckets, got %d", len(DefaultRecordsBuckets), len(buckets))
+	}
+	for i, b := range buckets {
+		if b.GetUpperBound() != DefaultRecordsBuckets[i] {
+			t.Fatalf("bucket %d: expected upper bound %v, got %v", i, DefaultRecordsBuckets[i], b.GetUpperBound())
+		}
+	}
+}
+
+func TestStatsSnapshot(t *testing.T) {
+	RecordStats("traces", 100, 2, 3)
+	snap := StatsSnapshot()
+	if len(snap) != 3 {
+		t.Fatalf("expected stats for 3 signals, got %d", len(snap))
+	}
+	for _, signal := range []string{"traces", "metrics", "logs"} {
+		s, ok := snap[signal]
+		if !ok {
+			t.Fatalf("missing signal %q in snapshot", signal)
+		}
+		if signal == "traces" {
+			if s.Requests < 1 {
+				t.Fatalf("traces requests: expected >= 1, got %v", s.Requests)
+			}
+			if s.Elements < 2 {
+				t.Fatalf("traces elements: expected >= 2, got %v", s.Elements)
+			}
+			if s.PayloadCount < 1 || s.PayloadBytes < 100 {
+				t.Fatalf("traces payload: expected count >= 1 and sum >= 100, got %+v", s)
+			}
+			if s.DepthCount < 1 {
+				t.Fatalf("traces depth count: expected >= 1, got %v", s.DepthCount)
+			}
+		}
+	}
+}
+
 func counterVal(t *testing.T, c interface {
 	Write(*dto.Metric) error
 }) float64 {
