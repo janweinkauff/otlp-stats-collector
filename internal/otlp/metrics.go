@@ -45,6 +45,16 @@ var (
 	// Processing time of requests in seconds.
 	requestDuration *prometheus.HistogramVec
 
+	// Largest payload size seen in a single request so far.
+	payloadBytesMax = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "otlp_stats_collector",
+			Name:      "payload_bytes_max",
+			Help:      "Maximum payload size in bytes seen in a single OTLP request.",
+		},
+		[]string{"signal"},
+	)
+
 	// Largest nesting depth seen in a single request so far.
 	nestingDepthMax = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
@@ -205,6 +215,10 @@ func RecordStats(signal string, payloadSize int64, elements int, depth int) {
 	d := nestingDepthMax.WithLabelValues(signal)
 	if float64(depth) > gaugeVal(d) {
 		d.Set(float64(depth))
+	}
+	p := payloadBytesMax.WithLabelValues(signal)
+	if float64(payloadSize) > gaugeVal(p) {
+		p.Set(float64(payloadSize))
 	}
 }
 

@@ -156,6 +156,16 @@ func TestNestingDepthMax(t *testing.T) {
 	}
 }
 
+func TestPayloadBytesMax(t *testing.T) {
+	signal := "traces"
+	RecordStats(signal, 500, 1, 1)
+	RecordStats(signal, 100, 1, 1) // smaller -> max stays
+	RecordStats(signal, 4096, 1, 1)
+	if got := gaugeVal(payloadBytesMax.WithLabelValues(signal)); got != 4096 {
+		t.Fatalf("payload_bytes_max: expected 4096, got %v", got)
+	}
+}
+
 func TestRecordError(t *testing.T) {
 	before := counterVal(t, errorsTotal.WithLabelValues("invalid_protobuf"))
 	RecordError("invalid_protobuf")

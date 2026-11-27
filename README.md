@@ -29,6 +29,7 @@ All metrics carry a `signal` label (`traces` | `metrics` | `logs`).
 | `otlp_stats_collector_records_per_request` | Histogram | Elements per request (spans / metrics / log records, buckets 1–1000) |
 | `otlp_stats_collector_records_per_request_max` | Gauge | Largest batch (elements per request) seen so far |
 | `otlp_stats_collector_message_nesting_depth_max` | Gauge | Deepest OTLP message nesting seen so far |
+| `otlp_stats_collector_payload_bytes_max` | Gauge | Largest request payload in bytes seen so far |
 | `otlp_stats_collector_request_duration_seconds` | Histogram | Processing time of requests in seconds |
 | `otlp_stats_collector_errors_total` | Counter | Rejected requests, labeled by `reason` (`invalid_protobuf`, `read_error`, `method_not_allowed`) |
 
