@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://janweinkauff.de/otlp-stats-collector/config.schema.json",
+  "title": "otlp-stats-collector config",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "custom_metrics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+            "description": "Prometheus metric name suffix (prefix otlp_ is added)."
+          },
+          "signal": {
+            "type": "string",
+            "enum": ["logs", "metrics"],
+            "default": "logs"
+          },
+          "attribute_key": {
+            "type": "string",
+            "description": "Attribute key to match on log records or metric data points."
+          },
+          "attribute_value": {
+            "type": "string",
+            "description": "Attribute value to match; empty matches any value."
+          },
+          "metric_name": {
+            "type": "string",
+            "description": "OTLP metric name to match (signal=metrics only)."
+          },
+          "increment": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 1
+          }
+        },
+        "anyOf": [
+          { "required": ["attribute_key"] },
+          { "required": ["metric_name"] }
+        ]
+      }
+    }
+  }
+}

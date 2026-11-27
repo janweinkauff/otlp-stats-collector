@@ -1,0 +1,158 @@
+// Command otlp-stats-collector is a lightweight OTLP/HTTP receiver that
+// accepts traces, metrics and logs and exposes statistics about the
+// incoming signals as Prometheus metrics and a JSON stats endpoint.
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"otlp-stats-collector/internal/otlp"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	collectorlogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	collectormetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+const addr = ":4318"
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
+	configPath := flag.String("config", "", "path to YAML config with custom metrics")
+	flag.Parse()
+	if err := otlp.LoadCustomRules(*configPath); err != nil {
+		slog.Error("failed to load custom metrics config", "error", err)
+		os.Exit(1)
+	}
+	if *configPath != "" {
+		slog.Info("custom metrics config loaded", "path", *configPath)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/traces", handleTraces)
+	mux.HandleFunc("/v1/metrics", handleMetrics)
+	mux.HandleFunc("/v1/logs", handleLogs)
+	mux.Handle("/metrics", promhttp.Handler())
+	mux.HandleFunc("/stats", handleStats)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintln(w, "ok")
+	})
+
+	slog.Info("OTLP/HTTP receiver listening", "addr", addr, "metricsPath", "/metrics")
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		slog.Error("server exited", "error", err)
+		os.Exit(1)
+	}
+}
+
+func handleStats(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(otlp.StatsSnapshot())
+}
+
+func handleTraces(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	req := &collectortrace.ExportTraceServiceRequest{}
+	if err := decode(body, req); err != nil {
+		http.Error(w, "invalid protobuf: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	spans := 0
+	for _, rs := range req.ResourceSpans {
+		for _, ss := range rs.ScopeSpans {
+			spans += len(ss.Spans)
+		}
+	}
+	otlp.RecordStats("traces", int64(len(body)), spans, otlp.TraceDepth(req))
+	slog.Info("traces received", "spans", spans, "payloadBytes", len(body), "depth", otlp.TraceDepth(req))
+	w.Header().Set("Content-Type", "application/x-protobuf")
+	w.WriteHeader(http.StatusOK)
+	resp, _ := proto.Marshal(&collectortrace.ExportTraceServiceResponse{})
+	_, _ = w.Write(resp)
+}
+
+func handleMetrics(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	req := &collectormetrics.ExportMetricsServiceRequest{}
+	if err := decode(body, req); err != nil {
+		http.Error(w, "invalid protobuf: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	metrics := 0
+	for _, rm := range req.ResourceMetrics {
+		for _, sm := range rm.ScopeMetrics {
+			metrics += len(sm.Metrics)
+		}
+	}
+	otlp.RecordStats("metrics", int64(len(body)), metrics, otlp.MetricDepth(req))
+	otlp.MatchMetrics(req)
+	slog.Info("metrics received", "metrics", metrics, "payloadBytes", len(body), "depth", otlp.MetricDepth(req))
+	w.Header().Set("Content-Type", "application/x-protobuf")
+	w.WriteHeader(http.StatusOK)
+	resp, _ := proto.Marshal(&collectormetrics.ExportMetricsServiceResponse{})
+	_, _ = w.Write(resp)
+}
+
+func handleLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	req := &collectorlogs.ExportLogsServiceRequest{}
+	if err := decode(body, req); err != nil {
+		http.Error(w, "invalid protobuf: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	entries := 0
+	for _, rl := range req.ResourceLogs {
+		for _, sl := range rl.ScopeLogs {
+			entries += len(sl.LogRecords)
+		}
+	}
+	otlp.RecordStats("logs", int64(len(body)), entries, otlp.LogDepth(req))
+	otlp.MatchLogRecords(req)
+	slog.Info("logs received", "records", entries, "payloadBytes", len(body), "depth", otlp.LogDepth(req))
+	w.Header().Set("Content-Type", "application/x-protobuf")
+	w.WriteHeader(http.StatusOK)
+	resp, _ := proto.Marshal(&collectorlogs.ExportLogsServiceResponse{})
+	_, _ = w.Write(resp)
+}
+
+func decode(body []byte, msg proto.Message) error {
+	return proto.Unmarshal(body, msg)
+}

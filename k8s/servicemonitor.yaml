@@ -1,0 +1,14 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: otlp-stats-collector
+  labels:
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: otlp-stats-collector
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

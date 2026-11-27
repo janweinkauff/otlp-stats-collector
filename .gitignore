@@ -1,0 +1,7 @@
+# binary
+otlp-stats-collector
+
+# go
+/go/bin/
+*.test
+*.out
