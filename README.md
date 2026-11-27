@@ -22,15 +22,16 @@ All metrics carry a `signal` label (`traces` | `metrics` | `logs`).
 
 | Metric | Type | Description |
 |---|---|---|
-| `otlp_requests_total` | Counter | Number of received OTLP HTTP requests |
-| `otlp_signal_total` | Counter | Number of received elements (spans / metrics / log records) |
-| `otlp_payload_bytes` | Histogram | Request payload size in bytes (64 B – 256 KB) |
-| `otlp_message_nesting_depth` | Histogram | Nesting depth of the OTLP message (Resource → Scope → Items → Attributes) |
+| `otlp_stats_collector_requests_total` | Counter | Number of received OTLP HTTP requests |
+| `otlp_stats_collector_signal_total` | Counter | Number of received elements (spans / metrics / log records) |
+| `otlp_stats_collector_payload_bytes` | Histogram | Request payload size in bytes (64 B – 256 KB) |
+| `otlp_stats_collector_message_nesting_depth` | Histogram | Nesting depth of the OTLP message (Resource → Scope → Items → Attributes) |
+| `otlp_stats_collector_records_per_request` | Histogram | Elements per request (spans / metrics / log records, buckets 1–1000) |
 
 Rates per second can be derived in PromQL, e.g.:
 
 ```promql
-rate(otlp_signal_total[1m])
+rate(otlp_stats_collector_signal_total[1m])
 ```
 
 ## Run locally
@@ -64,18 +65,18 @@ Point any OTLP/HTTP exporter (OpenTelemetry SDK, Collector, Alloy, ...) to
 ## Custom metrics (config)
 
 Custom Prometheus counters can be defined in a YAML config passed via `-config`.
-Each rule increments `otlp_<name>{key, value}` by `increment` on every match.
+Each rule increments `otlp_stats_collector_<name>{key, value}` by `increment` on every match.
 `signal: logs` (default) matches log record attributes, `signal: metrics`
 matches the OTLP metric name (`metric_name`) and/or data point attributes:
 
 ```yaml
 custom_metrics:
-  - name: logs_attribute          # logs: otlp_logs_attribute{key="service.type", value="NAMEKj w"}
+  - name: logs_attribute          # logs: otlp_stats_collector_logs_attribute{key="service.type", value="NAMEKj w"}
     signal: logs
     attribute_key: service.type
     attribute_value: NAME         # empty = match any value
     increment: 10                 # default 1
-  - name: cpu_spikes              # metrics by name: otlp_cpu_spikes{key="name", value="cpu.usage"}
+  - name: cpu_spikes              # metrics by name: otlp_stats_collector_cpu_spikes{key="name", value="cpu.usage"}
     signal: metrics
     metric_name: cpu.usage
     increment: 5

@@ -16,7 +16,7 @@ import (
 // CustomRule defines a dynamically configured metric that is incremented
 // whenever a log record attribute or a metric name/attribute matches.
 type CustomRule struct {
-	// Name is the Prometheus metric name, e.g. "logs_attribute" (prefix otlp_).
+	// Name is the Prometheus metric name, e.g. "logs_attribute" (prefix otlp_stats_collector_).
 	Name string `yaml:"name"`
 	// Signal selects what is matched: "logs" (default) or "metrics".
 	Signal string `yaml:"signal"`
@@ -73,7 +73,7 @@ func LoadCustomRules(path string) error {
 		}
 		r.counter = promauto.NewCounterVec(
 			prometheus.CounterOpts{
-				Namespace: "otlp",
+				Namespace: "otlp_stats_collector",
 				Name:      r.Name,
 				Help:      "Custom metric matching " + r.Signal + " " + r.AttributeKey + r.MetricName,
 			},

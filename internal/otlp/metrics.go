@@ -10,7 +10,7 @@ var (
 	// Number of HTTP requests per signal type.
 	requestsTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
-			Namespace: "otlp",
+			Namespace: "otlp_stats_collector",
 			Name:      "requests_total",
 			Help:      "Number of received OTLP requests per signal type.",
 		},
@@ -20,7 +20,7 @@ var (
 	// Number of individual signal elements (spans, metric data points, log records).
 	signalTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
-			Namespace: "otlp",
+			Namespace: "otlp_stats_collector",
 			Name:      "signal_total",
 			Help:      "Number of received elements (spans/metrics/log records).",
 		},
@@ -30,7 +30,7 @@ var (
 	// Payload size of requests in bytes.
 	payloadBytes = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
-			Namespace: "otlp",
+			Namespace: "otlp_stats_collector",
 			Name:      "payload_bytes",
 			Help:      "Size of OTLP request payloads in bytes.",
 			Buckets:   prometheus.ExponentialBuckets(64, 2, 12), // 64B .. ~256KB
@@ -41,7 +41,7 @@ var (
 	// Maximum nesting depth of received OTLP messages.
 	nestingDepth = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
-			Namespace: "otlp",
+			Namespace: "otlp_stats_collector",
 			Name:      "message_nesting_depth",
 			Help:      "Nesting depth of the OTLP message (Resource -> Scope -> Items -> Attribute).",
 			Buckets:   []float64{1, 2, 3, 4, 5, 6, 7, 8},
@@ -52,7 +52,7 @@ var (
 	// Number of elements (spans/metrics/log records) per request.
 	recordsPerRequest = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
-			Namespace: "otlp",
+			Namespace: "otlp_stats_collector",
 			Name:      "records_per_request",
 			Help:      "Distribution of elements per OTLP request.",
 			Buckets:   []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000},
