@@ -12,6 +12,7 @@ func TestRecordStats(t *testing.T) {
 	beforeElem := counterVal(t, signalTotal.WithLabelValues("logs"))
 	beforeHist := histogramCount(t, payloadBytes.WithLabelValues("logs").(prometheus.Histogram))
 	beforeDepth := histogramCount(t, nestingDepth.WithLabelValues("logs").(prometheus.Histogram))
+	beforeRecs := histogramCount(t, recordsPerRequest.WithLabelValues("logs").(prometheus.Histogram))
 
 	RecordStats("logs", 128, 3, 4)
 
@@ -26,6 +27,39 @@ func TestRecordStats(t *testing.T) {
 	}
 	if got := histogramCount(t, nestingDepth.WithLabelValues("logs").(prometheus.Histogram)) - beforeDepth; got != 1 {
 		t.Fatalf("nesting_depth count: expected +1, got %v", got)
+	}
+	if got := histogramCount(t, recordsPerRequest.WithLabelValues("logs").(prometheus.Histogram)) - beforeRecs; got != 1 {
+		t.Fatalf("records_per_request count: expected +1, got %v", got)
+	}
+}
+
+func TestRecordsPerRequestHistogram(t *testing.T) {
+	signal := "traces"
+	before := histogramCount(t, recordsPerRequest.WithLabelValues(signal).(prometheus.Histogram))
+
+	// 3 Elemente -> landet im Bucket "<= 5"
+	RecordStats(signal, 64, 3, 2)
+
+	var m dto.Metric
+	if err := recordsPerRequest.WithLabelValues(signal).(prometheus.Histogram).Write(&m); err != nil {
+		t.Fatal(err)
+	}
+	h := m.GetHistogram()
+	if got := h.GetSampleCount() - before; got != 1 {
+		t.Fatalf("sample count: expected +1, got %v", got)
+	}
+	if got := h.GetSampleSum(); got != 3 {
+		t.Fatalf("sample sum: expected 3, got %v", got)
+	}
+	// kumulativer Count im Bucket <= 5 muss mindestens 1 sein
+	found := false
+	for _, b := range h.GetBucket() {
+		if b.GetUpperBound() == 5 && b.GetCumulativeCount() >= 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected observation in bucket <= 5, buckets: %v", h.GetBucket())
 	}
 }
 func counterVal(t *testing.T, c interface {

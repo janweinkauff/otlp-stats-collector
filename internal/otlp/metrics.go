@@ -48,6 +48,17 @@ var (
 		},
 		[]string{"signal"},
 	)
+
+	// Number of elements (spans/metrics/log records) per request.
+	recordsPerRequest = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "otlp",
+			Name:      "records_per_request",
+			Help:      "Distribution of elements per OTLP request.",
+			Buckets:   []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000},
+		},
+		[]string{"signal"},
+	)
 )
 
 // RecordStats updates all metrics for a request.
@@ -56,6 +67,7 @@ func RecordStats(signal string, payloadSize int64, elements int, depth int) {
 	signalTotal.WithLabelValues(signal).Add(float64(elements))
 	payloadBytes.WithLabelValues(signal).Observe(float64(payloadSize))
 	nestingDepth.WithLabelValues(signal).Observe(float64(depth))
+	recordsPerRequest.WithLabelValues(signal).Observe(float64(elements))
 }
 
 // SignalStats holds the current metric values for one signal type.
