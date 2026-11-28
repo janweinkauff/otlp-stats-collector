@@ -46,7 +46,7 @@ func TestRecordAttributesOnlyMonitored(t *testing.T) {
 func TestRecordAttributesDisabledByDefault(t *testing.T) {
 	ConfigureMonitoredAttributes(nil) // empty = disabled
 	before := attributesCounter(t, "traces", "k", "v")
-	RecordAttributes("traces", []*commonpb.KeyValue{attrKV("k", "v")})
+	RecordAttributes("logs", []*commonpb.KeyValue{attrKV("k", "v")})
 	if got := attributesCounter(t, "traces", "k", "v") - before; got != 0 {
 		t.Fatalf("expected no tracking when disabled, got %v", got)
 	}
@@ -101,5 +101,27 @@ func TestMetricAttributes(t *testing.T) {
 	attrs := MetricAttributes(req)
 	if len(attrs) != 2 {
 		t.Fatalf("expected 2 attributes (resource + data point), got %d", len(attrs))
+	}
+}
+
+func TestAnyValueString(t *testing.T) {
+	cases := []struct {
+		v    *commonpb.AnyValue
+		want string
+	}{
+		{nil, ""},
+		{&commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "web"}}, "web"},
+		{&commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: true}}, "true"},
+		{&commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: 42}}, "42"},
+		{&commonpb.AnyValue{Value: &commonpb.AnyValue_DoubleValue{DoubleValue: 1.5}}, "1.5"},
+		{&commonpb.AnyValue{Value: &commonpb.AnyValue_ArrayValue{ArrayValue: &commonpb.ArrayValue{Values: []*commonpb.AnyValue{
+			{Value: &commonpb.AnyValue_StringValue{StringValue: "a"}},
+			{Value: &commonpb.AnyValue_IntValue{IntValue: 1}},
+		}}}}, "[a,1]"},
+	}
+	for i, c := range cases {
+		if got := anyValueString(c.v); got != c.want {
+			t.Fatalf("case %d: expected %q, got %q", i, c.want, got)
+		}
 	}
 }

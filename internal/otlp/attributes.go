@@ -1,6 +1,10 @@
 package otlp
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	collectorlogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -40,8 +44,41 @@ func RecordAttributes(signal string, attrs []*commonpb.KeyValue) {
 	}
 	for _, attr := range attrs {
 		if _, ok := monitoredAttributes[attr.GetKey()]; ok {
-			attributesTotal.WithLabelValues(signal, attr.GetKey(), attr.GetValue().GetStringValue()).Inc()
+			attributesTotal.WithLabelValues(signal, attr.GetKey(), anyValueString(attr.GetValue())).Inc()
 		}
+	}
+}
+
+// anyValueString renders an OTLP AnyValue as string for the value label.
+func anyValueString(v *commonpb.AnyValue) string {
+	if v == nil {
+		return ""
+	}
+	switch x := v.GetValue().(type) {
+	case *commonpb.AnyValue_StringValue:
+		return x.StringValue
+	case *commonpb.AnyValue_BoolValue:
+		return strconv.FormatBool(x.BoolValue)
+	case *commonpb.AnyValue_IntValue:
+		return strconv.FormatInt(x.IntValue, 10)
+	case *commonpb.AnyValue_DoubleValue:
+		return strconv.FormatFloat(x.DoubleValue, 'g', -1, 64)
+	case *commonpb.AnyValue_ArrayValue:
+		parts := make([]string, len(x.ArrayValue.GetValues()))
+		for i, item := range x.ArrayValue.GetValues() {
+			parts[i] = anyValueString(item)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	case *commonpb.AnyValue_KvlistValue:
+		parts := make([]string, len(x.KvlistValue.GetValues()))
+		for i, kv := range x.KvlistValue.GetValues() {
+			parts[i] = kv.GetKey() + "=" + anyValueString(kv.GetValue())
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	case *commonpb.AnyValue_BytesValue:
+		return fmt.Sprintf("%x", x.BytesValue)
+	default:
+		return ""
 	}
 }
 
