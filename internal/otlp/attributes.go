@@ -1,0 +1,118 @@
+package otlp
+
+import (
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	collectorlogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	collectormetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	collectortracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
+)
+
+// Number of attribute occurrences per signal, key and value.
+// Only attributes listed via ConfigureMonitoredAttributes are tracked.
+var attributesTotal = promauto.NewCounterVec(
+	prometheus.CounterOpts{
+		Namespace: "otlp_stats_collector",
+		Name:      "attributes",
+		Help:      "Occurrences of monitored attributes in OTLP signals.",
+	},
+	[]string{"signal", "key", "value"},
+)
+
+var monitoredAttributes = map[string]struct{}{}
+
+// ConfigureMonitoredAttributes sets which attribute keys are tracked.
+// An empty list disables attribute tracking.
+func ConfigureMonitoredAttributes(names []string) {
+	monitoredAttributes = make(map[string]struct{}, len(names))
+	for _, n := range names {
+		monitoredAttributes[n] = struct{}{}
+	}
+}
+
+// RecordAttributes increments the attributes counter for every attribute
+// whose key is monitored. Does nothing when no attributes are monitored.
+func RecordAttributes(signal string, attrs []*commonpb.KeyValue) {
+	if len(monitoredAttributes) == 0 {
+		return
+	}
+	for _, attr := range attrs {
+		if _, ok := monitoredAttributes[attr.GetKey()]; ok {
+			attributesTotal.WithLabelValues(signal, attr.GetKey(), attr.GetValue().GetStringValue()).Inc()
+		}
+	}
+}
+
+// TraceAttributes collects resource and span attributes of a traces request.
+func TraceAttributes(req *collectortracepb.ExportTraceServiceRequest) []*commonpb.KeyValue {
+	var out []*commonpb.KeyValue
+	for _, rs := range req.GetResourceSpans() {
+		out = append(out, rs.GetResource().GetAttributes()...)
+		for _, ss := range rs.GetScopeSpans() {
+			for _, s := range ss.GetSpans() {
+				out = append(out, s.GetAttributes()...)
+			}
+		}
+	}
+	return out
+}
+
+// MetricAttributes collects resource and data point attributes of a metrics request.
+func MetricAttributes(req *collectormetricspb.ExportMetricsServiceRequest) []*commonpb.KeyValue {
+	var out []*commonpb.KeyValue
+	for _, rm := range req.GetResourceMetrics() {
+		out = append(out, rm.GetResource().GetAttributes()...)
+		for _, sm := range rm.GetScopeMetrics() {
+			for _, m := range sm.GetMetrics() {
+				for _, attrs := range dataPointAttrs(m) {
+					out = append(out, attrs...)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// dataPointAttrs returns the attribute lists of all data points of a metric.
+func dataPointAttrs(m *metricspb.Metric) [][]*commonpb.KeyValue {
+	var out [][]*commonpb.KeyValue
+	switch d := m.GetData().(type) {
+	case *metricspb.Metric_Gauge:
+		for _, dp := range d.Gauge.GetDataPoints() {
+			out = append(out, dp.GetAttributes())
+		}
+	case *metricspb.Metric_Sum:
+		for _, dp := range d.Sum.GetDataPoints() {
+			out = append(out, dp.GetAttributes())
+		}
+	case *metricspb.Metric_Histogram:
+		for _, dp := range d.Histogram.GetDataPoints() {
+			out = append(out, dp.GetAttributes())
+		}
+	case *metricspb.Metric_ExponentialHistogram:
+		for _, dp := range d.ExponentialHistogram.GetDataPoints() {
+			out = append(out, dp.GetAttributes())
+		}
+	case *metricspb.Metric_Summary:
+		for _, dp := range d.Summary.GetDataPoints() {
+			out = append(out, dp.GetAttributes())
+		}
+	}
+	return out
+}
+
+// LogAttributes collects resource and log record attributes of a logs request.
+func LogAttributes(req *collectorlogspb.ExportLogsServiceRequest) []*commonpb.KeyValue {
+	var out []*commonpb.KeyValue
+	for _, rl := range req.GetResourceLogs() {
+		out = append(out, rl.GetResource().GetAttributes()...)
+		for _, sl := range rl.GetScopeLogs() {
+			for _, lr := range sl.GetLogRecords() {
+				out = append(out, lr.GetAttributes()...)
+			}
+		}
+	}
+	return out
+}

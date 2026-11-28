@@ -2,6 +2,7 @@ package otlp
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -228,6 +229,33 @@ func gaugeVal(g prometheus.Gauge) float64 {
 		return 0
 	}
 	return m.GetGauge().GetValue()
+}
+
+// ConfigSnapshot describes the current runtime configuration.
+type ConfigSnapshot struct {
+	MonitoredAttributes []string  `json:"monitoredAttributes"`
+	PayloadBuckets      []float64 `json:"payloadBuckets"`
+	DepthBuckets        []float64 `json:"depthBuckets"`
+	RecordsBuckets      []float64 `json:"recordsBuckets"`
+	DurationBuckets     []float64 `json:"durationBuckets"`
+}
+
+// Config returns the current runtime configuration (monitored attributes and
+// histogram buckets).
+func Config() ConfigSnapshot {
+	initMetrics()
+	attrs := make([]string, 0, len(monitoredAttributes))
+	for k := range monitoredAttributes {
+		attrs = append(attrs, k)
+	}
+	sort.Strings(attrs)
+	return ConfigSnapshot{
+		MonitoredAttributes: attrs,
+		PayloadBuckets:      payloadBuckets,
+		DepthBuckets:        depthBuckets,
+		RecordsBuckets:      recordsBuckets,
+		DurationBuckets:     durationBuckets,
+	}
 }
 
 // SignalStats holds the current metric values for one signal type.

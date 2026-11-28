@@ -238,3 +238,15 @@ func histogramCount(t *testing.T, h prometheus.Histogram) uint64 {
 	}
 	return m.GetHistogram().GetSampleCount()
 }
+
+func TestConfig(t *testing.T) {
+	ConfigureMonitoredAttributes([]string{"env", "service.type"})
+	defer ConfigureMonitoredAttributes(nil)
+	cfg := Config()
+	if len(cfg.MonitoredAttributes) != 2 || cfg.MonitoredAttributes[0] != "env" || cfg.MonitoredAttributes[1] != "service.type" {
+		t.Fatalf("monitored attributes not sorted: %v", cfg.MonitoredAttributes)
+	}
+	if len(cfg.PayloadBuckets) == 0 || len(cfg.DepthBuckets) == 0 || len(cfg.RecordsBuckets) == 0 || len(cfg.DurationBuckets) == 0 {
+		t.Fatalf("buckets missing: %+v", cfg)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"otlp-stats-collector/internal/otlp"
@@ -27,18 +28,19 @@ const addr = ":4318"
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
 
-	configPath := flag.String("config", "", "path to YAML config with custom metrics")
 	payloadBucketsFlag := flag.String("payload-buckets", "", "comma-separated buckets for payload_bytes histogram (default "+otlp.FormatBuckets(otlp.DefaultPayloadBuckets)+")")
 	depthBucketsFlag := flag.String("depth-buckets", "", "comma-separated buckets for message_nesting_depth histogram (default "+otlp.FormatBuckets(otlp.DefaultDepthBuckets)+")")
 	recordsBucketsFlag := flag.String("records-buckets", "", "comma-separated buckets for records_per_request histogram (default "+otlp.FormatBuckets(otlp.DefaultRecordsBuckets)+")")
 	durationBucketsFlag := flag.String("duration-buckets", "", "comma-separated buckets for request_duration_seconds histogram (default "+otlp.FormatBuckets(otlp.DefaultDurationBuckets)+")")
+	monitorAttrsFlag := flag.String("monitor-attributes", "", "comma-separated attribute keys tracked in otlp_stats_collector_attributes (default: none)")
 	flag.Parse()
 	// Flags take precedence over environment variables.
-	configPath = ptr(flagOrEnv(*configPath, "OTLP_CONFIG"))
-	payloadBucketsFlag = ptr(flagOrEnv(*payloadBucketsFlag, "OTLP_PAYLOAD_BUCKETS"))
-	depthBucketsFlag = ptr(flagOrEnv(*depthBucketsFlag, "OTLP_DEPTH_BUCKETS"))
-	recordsBucketsFlag = ptr(flagOrEnv(*recordsBucketsFlag, "OTLP_RECORDS_BUCKETS"))
-	durationBucketsFlag = ptr(flagOrEnv(*durationBucketsFlag, "OTLP_DURATION_BUCKETS"))
+	payloadBucketsFlag = new(flagOrEnv(*payloadBucketsFlag, "OTLP_PAYLOAD_BUCKETS", "PAYLOAD_BUCKETS"))
+	depthBucketsFlag = new(flagOrEnv(*depthBucketsFlag, "OTLP_DEPTH_BUCKETS", "DEPTH_BUCKETS"))
+	recordsBucketsFlag = new(flagOrEnv(*recordsBucketsFlag, "OTLP_RECORDS_BUCKETS", "RECORDS_BUCKETS"))
+	durationBucketsFlag = new(flagOrEnv(*durationBucketsFlag, "OTLP_DURATION_BUCKETS", "DURATION_BUCKETS"))
+	monitorAttrsFlag = new(flagOrEnv(*monitorAttrsFlag, "OTLP_MONITOR_ATTRIBUTES", "MONITOR_ATTRIBUTES"))
+	otlp.ConfigureMonitoredAttributes(splitCSV(*monitorAttrsFlag))
 	payloadBuckets, err := otlp.ParseBuckets(*payloadBucketsFlag)
 	if err != nil {
 		slog.Error("invalid -payload-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultPayloadBuckets))
@@ -60,13 +62,6 @@ func main() {
 		os.Exit(1)
 	}
 	otlp.ConfigureHistogramBuckets(payloadBuckets, depthBuckets, recordsBuckets, durationBuckets)
-	if err := otlp.LoadCustomRules(*configPath); err != nil {
-		slog.Error("failed to load custom metrics config", "error", err)
-		os.Exit(1)
-	}
-	if *configPath != "" {
-		slog.Info("custom metrics config loaded", "path", *configPath)
-	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/traces", handleTraces)
@@ -93,7 +88,10 @@ func handleStats(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(otlp.StatsSnapshot())
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"config":  otlp.Config(),
+		"signals": otlp.StatsSnapshot(),
+	})
 }
 
 func handleTraces(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +121,7 @@ func handleTraces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	otlp.RecordStats("traces", int64(len(body)), spans, otlp.TraceDepth(req))
+	otlp.RecordAttributes("traces", otlp.TraceAttributes(req))
 	slog.Info("traces received", "spans", spans, "payloadBytes", len(body), "depth", otlp.TraceDepth(req))
 	w.Header().Set("Content-Type", "application/x-protobuf")
 	w.WriteHeader(http.StatusOK)
@@ -157,7 +156,7 @@ func handleMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	otlp.RecordStats("metrics", int64(len(body)), metrics, otlp.MetricDepth(req))
-	otlp.MatchMetrics(req)
+	otlp.RecordAttributes("metrics", otlp.MetricAttributes(req))
 	slog.Info("metrics received", "metrics", metrics, "payloadBytes", len(body), "depth", otlp.MetricDepth(req))
 	w.Header().Set("Content-Type", "application/x-protobuf")
 	w.WriteHeader(http.StatusOK)
@@ -192,7 +191,7 @@ func handleLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	otlp.RecordStats("logs", int64(len(body)), entries, otlp.LogDepth(req))
-	otlp.MatchLogRecords(req)
+	otlp.RecordAttributes("logs", otlp.LogAttributes(req))
 	slog.Info("logs received", "records", entries, "payloadBytes", len(body), "depth", otlp.LogDepth(req))
 	w.Header().Set("Content-Type", "application/x-protobuf")
 	w.WriteHeader(http.StatusOK)
@@ -204,12 +203,32 @@ func decode(body []byte, msg proto.Message) error {
 	return proto.Unmarshal(body, msg)
 }
 
-// flagOrEnv returns the flag value if set, otherwise the environment variable.
-func flagOrEnv(flagVal, envKey string) string {
+// flagOrEnv returns the flag value if set, otherwise the first non-empty
+// environment variable from envKeys (e.g. "OTLP_DEPTH_BUCKETS", "DEPTH_BUCKETS").
+func flagOrEnv(flagVal string, envKeys ...string) string {
 	if flagVal != "" {
 		return flagVal
 	}
-	return os.Getenv(envKey)
+	for _, k := range envKeys {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
-func ptr(s string) *string { return &s }
+// splitCSV splits a comma-separated list, trimming whitespace; empty input -> nil.
+func splitCSV(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

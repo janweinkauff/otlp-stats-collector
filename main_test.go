@@ -135,10 +135,17 @@ func TestHandleStats(t *testing.T) {
 		t.Fatalf("expected application/json, got %q", ct)
 	}
 
-	var stats map[string]otlp.SignalStats
-	if err := json.NewDecoder(rec.Body).Decode(&stats); err != nil {
+	var resp struct {
+		Config  otlp.ConfigSnapshot         `json:"config"`
+		Signals map[string]otlp.SignalStats `json:"signals"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
+	if len(resp.Config.RecordsBuckets) == 0 || len(resp.Config.PayloadBuckets) == 0 {
+		t.Fatalf("config missing buckets: %+v", resp.Config)
+	}
+	stats := resp.Signals
 	for _, signal := range []string{"traces", "metrics", "logs"} {
 		if _, ok := stats[signal]; !ok {
 			t.Fatalf("missing signal %q in response", signal)
@@ -182,4 +189,20 @@ func post(t *testing.T, handler http.HandlerFunc, path string, body []byte) *htt
 	rec := httptest.NewRecorder()
 	handler(rec, req)
 	return rec
+}
+
+func TestSplitCSV(t *testing.T) {
+	if got := splitCSV(""); got != nil {
+		t.Fatalf("empty: expected nil, got %v", got)
+	}
+	got := splitCSV(" a, b ,,c ")
+	want := []string{"a", "b", "c"}
+	if len(got) != len(want) {
+		t.Fatalf("expected %v, got %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("expected %v, got %v", want, got)
+		}
+	}
 }

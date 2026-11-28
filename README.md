@@ -11,7 +11,7 @@ statistics about the incoming signals as Prometheus metrics.
 | `/v1/metrics` | POST | OTLP metrics (protobuf) |
 | `/v1/logs` | POST | OTLP logs (protobuf) |
 | `/metrics` | GET | Prometheus metrics |
-| `/stats` | GET | Current metric values as JSON |
+| `/stats` | GET | Current metric values and runtime config (monitored attributes, buckets) as JSON |
 | `/healthz` | GET | Health check |
 
 The receiver listens on port **4318**.
@@ -32,6 +32,7 @@ All metrics carry a `signal` label (`traces` | `metrics` | `logs`).
 | `otlp_stats_collector_payload_bytes_max` | Gauge | Largest request payload in bytes seen so far |
 | `otlp_stats_collector_request_duration_seconds` | Histogram | Processing time of requests in seconds |
 | `otlp_stats_collector_errors_total` | Counter | Rejected requests, labeled by `reason` (`invalid_protobuf`, `read_error`, `method_not_allowed`) |
+| `otlp_stats_collector_attributes` | Counter | Monitored attribute occurrences, labels `signal`, `key`, `value` (only keys from `-monitor-attributes`) |
 
 Rates per second can be derived in PromQL, e.g.:
 
@@ -51,11 +52,14 @@ go run .
 
 | Flag | Env var | Default | Description |
 |---|---|---|---|
-| `-config` | `OTLP_CONFIG` | _(empty)_ | Path to YAML config with custom metrics |
 | `-payload-buckets` | `OTLP_PAYLOAD_BUCKETS` | `64,128,...,262144` | Comma-separated buckets for `payload_bytes` |
 | `-depth-buckets` | `OTLP_DEPTH_BUCKETS` | `1,2,...,8` | Comma-separated buckets for `message_nesting_depth` |
 | `-records-buckets` | `OTLP_RECORDS_BUCKETS` | `1,5,10,25,50,100,250,500,1000` | Comma-separated buckets for `records_per_request` |
 | `-duration-buckets` | `OTLP_DURATION_BUCKETS` | `0.005,0.01,...,10` | Comma-separated buckets for `request_duration_seconds` |
+| `-monitor-attributes` | `OTLP_MONITOR_ATTRIBUTES` | _(empty = off)_ | Comma-separated attribute keys tracked in `otlp_stats_collector_attributes` |
+
+Example: `-monitor-attributes "service.type,env,http.method"` tracks
+`otlp_stats_collector_attributes{signal="logs",key="service.type",value="web"}` etc.
 
 Flags take precedence over environment variables.
 
@@ -80,46 +84,6 @@ curl -X POST http://localhost:4318/v1/logs \
 
 Point any OTLP/HTTP exporter (OpenTelemetry SDK, Collector, Alloy, ...) to
 `http://localhost:4318`.
-
-## Custom metrics (config)
-
-Custom Prometheus counters can be defined in a YAML config passed via `-config`.
-Each rule increments `otlp_stats_collector_<name>{key, value}` by `increment` on every match.
-`signal: logs` (default) matches log record attributes, `signal: metrics`
-matches the OTLP metric name (`metric_name`) and/or data point attributes:
-
-```yaml
-custom_metrics:
-  - name: logs_attribute          # logs: otlp_stats_collector_logs_attribute{key="service.type", value="NAMEKj w"}
-    signal: logs
-    attribute_key: service.type
-    attribute_value: NAME         # empty = match any value
-    increment: 10                 # default 1
-  - name: cpu_spikes              # metrics by name: otlp_stats_collector_cpu_spikes{key="name", value="cpu.usage"}
-    signal: metrics
-    metric_name: cpu.usage
-    increment: 5
-  - name: metrics_env_prod        # metrics by data point attribute
-    signal: metrics
-    attribute_key: env
-    attribute_value: prod
-```
-
-```bash
-./otlp-stats-collector -config config.example.yaml
-```
-
-See `config.example.yaml`. The config can be validated against
-`config.schema.json` (JSON Schema draft 2020-12), e.g. with `check-jsonschema`
-or directly in VS Code via the `yaml-language-server`:
-
-```bash
-check-jsonschema --schemafile config.schema.json config.yaml
-```
-
-Invalid configs (unknown keys, bad metric names, `signal` other than
-logs/metrics, missing match fields, `increment <= 0`) are also rejected at
-startup by the service itself.
 
 ## Docker
 
