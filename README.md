@@ -32,7 +32,7 @@ All metrics carry a `signal` label (`traces` | `metrics` | `logs`).
 | `otlp_stats_collector_payload_bytes_max` | Gauge | Largest request payload in bytes seen so far |
 | `otlp_stats_collector_request_duration_seconds` | Histogram | Processing time of requests in seconds |
 | `otlp_stats_collector_errors_total` | Counter | Rejected requests, labeled by `reason` (`invalid_protobuf`, `read_error`, `method_not_allowed`) |
-| `otlp_stats_collector_attributes` | Counter | Monitored attribute occurrences, labels `signal`, `key`, `value` (only keys from `-monitor-attributes`) |
+| `otlp_stats_collector_attributes` | Counter | Monitored attribute occurrences, labels `signal`, `attribute_key`, `attribute_value` (only keys from `-monitor-attributes`) |
 
 Rates per second can be derived in PromQL, e.g.:
 
@@ -59,7 +59,7 @@ go run .
 | `-monitor-attributes` | `OTLP_MONITOR_ATTRIBUTES` | _(empty = off)_ | Comma-separated attribute keys tracked in `otlp_stats_collector_attributes` |
 
 Example: `-monitor-attributes "service.type,env,http.method"` tracks
-`otlp_stats_collector_attributes{signal="logs",key="service.type",value="web"}` etc.
+`otlp_stats_collector_attributes{signal="logs",attribute_key="service.type",attribute_value="web"}` etc.
 
 Flags take precedence over environment variables.
 

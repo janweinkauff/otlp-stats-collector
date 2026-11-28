@@ -22,7 +22,7 @@ var attributesTotal = promauto.NewCounterVec(
 		Name:      "attributes",
 		Help:      "Occurrences of monitored attributes in OTLP signals.",
 	},
-	[]string{"signal", "key", "value"},
+	[]string{"signal", "attribute_key", "attribute_value"},
 )
 
 var monitoredAttributes = map[string]struct{}{}
