@@ -32,6 +32,7 @@ All metrics carry a `signal` label (`traces` | `metrics` | `logs`).
 | `otlp_stats_collector_payload_bytes_max` | Gauge | Largest request payload in bytes seen so far |
 | `otlp_stats_collector_request_duration_seconds` | Histogram | Processing time of requests in seconds |
 | `otlp_stats_collector_errors_total` | Counter | Rejected requests, labeled by `reason` (`invalid_protobuf`, `read_error`, `method_not_allowed`) |
+| `otlp_stats_collector_attributes_per_item` | Histogram | Attributes per item, label `item` (`resource` \| `span` \| `metric` \| `log_record`; for `metric` one observation per data point, buckets 1–128) |
 | `otlp_stats_collector_attributes` | Counter | Monitored attribute occurrences, labels `signal`, `attribute_key`, `attribute_value` (only keys from `-monitor-attributes`) |
 
 Rates per second can be derived in PromQL, e.g.:
@@ -56,6 +57,7 @@ go run .
 | `-depth-buckets` | `OTLP_DEPTH_BUCKETS` | `1,2,...,8` | Comma-separated buckets for `message_nesting_depth` |
 | `-records-buckets` | `OTLP_RECORDS_BUCKETS` | `1,5,10,25,50,100,250,500,1000` | Comma-separated buckets for `records_per_request` |
 | `-duration-buckets` | `OTLP_DURATION_BUCKETS` | `0.005,0.01,...,10` | Comma-separated buckets for `request_duration_seconds` |
+| `-attributes-buckets` | `OTLP_ATTRIBUTES_BUCKETS` | `1,2,4,...,128` | Comma-separated buckets for `attributes_per_item` |
 | `-monitor-attributes` | `OTLP_MONITOR_ATTRIBUTES` | _(empty = off)_ | Comma-separated attribute keys tracked in `otlp_stats_collector_attributes` |
 
 Example: `-monitor-attributes "service.type,env,http.method"` tracks

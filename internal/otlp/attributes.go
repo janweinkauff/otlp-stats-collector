@@ -153,3 +153,51 @@ func LogAttributes(req *collectorlogspb.ExportLogsServiceRequest) []*commonpb.Ke
 	}
 	return out
 }
+
+// observeAttributeCount records the number of attributes of a single item.
+func observeAttributeCount(signal, item string, n int) {
+	initMetrics()
+	attributesPerItem.WithLabelValues(signal, item).Observe(float64(n))
+}
+
+// RecordTraceAttributeCounts observes the attribute count of every resource
+// and span of a traces request.
+func RecordTraceAttributeCounts(req *collectortracepb.ExportTraceServiceRequest) {
+	for _, rs := range req.GetResourceSpans() {
+		observeAttributeCount("traces", "resource", len(rs.GetResource().GetAttributes()))
+		for _, ss := range rs.GetScopeSpans() {
+			for _, s := range ss.GetSpans() {
+				observeAttributeCount("traces", "span", len(s.GetAttributes()))
+			}
+		}
+	}
+}
+
+// RecordMetricAttributeCounts observes the attribute count of every resource
+// and metric of a metrics request. Metrics carry their attributes on data
+// points, so one observation is made per data point.
+func RecordMetricAttributeCounts(req *collectormetricspb.ExportMetricsServiceRequest) {
+	for _, rm := range req.GetResourceMetrics() {
+		observeAttributeCount("metrics", "resource", len(rm.GetResource().GetAttributes()))
+		for _, sm := range rm.GetScopeMetrics() {
+			for _, m := range sm.GetMetrics() {
+				for _, attrs := range dataPointAttrs(m) {
+					observeAttributeCount("metrics", "metric", len(attrs))
+				}
+			}
+		}
+	}
+}
+
+// RecordLogAttributeCounts observes the attribute count of every resource
+// and log record of a logs request.
+func RecordLogAttributeCounts(req *collectorlogspb.ExportLogsServiceRequest) {
+	for _, rl := range req.GetResourceLogs() {
+		observeAttributeCount("logs", "resource", len(rl.GetResource().GetAttributes()))
+		for _, sl := range rl.GetScopeLogs() {
+			for _, lr := range sl.GetLogRecords() {
+				observeAttributeCount("logs", "log_record", len(lr.GetAttributes()))
+			}
+		}
+	}
+}

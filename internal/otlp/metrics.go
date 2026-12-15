@@ -46,6 +46,9 @@ var (
 	// Processing time of requests in seconds.
 	requestDuration *prometheus.HistogramVec
 
+	// Number of attributes per item (resource, span, metric data point, log record).
+	attributesPerItem *prometheus.HistogramVec
+
 	// Largest payload size seen in a single request so far.
 	payloadBytesMax = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
@@ -89,24 +92,26 @@ var (
 
 // Default histogram buckets, used when ConfigureHistogramBuckets is not called.
 var (
-	DefaultPayloadBuckets  = prometheus.ExponentialBuckets(64, 2, 12) // 64B .. ~256KB
-	DefaultDepthBuckets    = []float64{1, 2, 3, 4, 5, 6, 7, 8}
-	DefaultRecordsBuckets  = []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000}
-	DefaultDurationBuckets = prometheus.DefBuckets // 5ms .. 10s
+	DefaultPayloadBuckets    = prometheus.ExponentialBuckets(64, 2, 12) // 64B .. ~256KB
+	DefaultDepthBuckets      = []float64{1, 2, 3, 4, 5, 6, 7, 8}
+	DefaultRecordsBuckets    = []float64{1, 5, 10, 25, 50, 100, 250, 500, 1000}
+	DefaultDurationBuckets   = prometheus.DefBuckets // 5ms .. 10s
+	DefaultAttributesBuckets = []float64{1, 2, 4, 8, 16, 32, 64, 128}
 )
 
 var (
-	payloadBuckets  = DefaultPayloadBuckets
-	depthBuckets    = DefaultDepthBuckets
-	recordsBuckets  = DefaultRecordsBuckets
-	durationBuckets = DefaultDurationBuckets
-	metricsInitOnce sync.Once
+	payloadBuckets    = DefaultPayloadBuckets
+	depthBuckets      = DefaultDepthBuckets
+	recordsBuckets    = DefaultRecordsBuckets
+	durationBuckets   = DefaultDurationBuckets
+	attributesBuckets = DefaultAttributesBuckets
+	metricsInitOnce   sync.Once
 )
 
 // ConfigureHistogramBuckets overrides the histogram buckets. It must be called
 // before the first RecordStats/StatsSnapshot call (e.g. right after flag parsing).
 // Nil slices keep the defaults.
-func ConfigureHistogramBuckets(payload, depth, records, duration []float64) {
+func ConfigureHistogramBuckets(payload, depth, records, duration, attributes []float64) {
 	if payload != nil {
 		payloadBuckets = payload
 	}
@@ -118,6 +123,9 @@ func ConfigureHistogramBuckets(payload, depth, records, duration []float64) {
 	}
 	if duration != nil {
 		durationBuckets = duration
+	}
+	if attributes != nil {
+		attributesBuckets = attributes
 	}
 }
 
@@ -186,7 +194,16 @@ func initMetrics() {
 			},
 			[]string{"signal"},
 		)
-		prometheus.MustRegister(payloadBytes, nestingDepth, recordsPerRequest, requestDuration)
+		attributesPerItem = prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Namespace: "otlp_stats_collector",
+				Name:      "attributes_per_item",
+				Help:      "Number of attributes per item (resource, span, metric data point, log record).",
+				Buckets:   attributesBuckets,
+			},
+			[]string{"signal", "item"}, // item: resource | span | metric | log_record
+		)
+		prometheus.MustRegister(payloadBytes, nestingDepth, recordsPerRequest, requestDuration, attributesPerItem)
 	})
 }
 
@@ -238,6 +255,7 @@ type ConfigSnapshot struct {
 	DepthBuckets        []float64 `json:"depthBuckets"`
 	RecordsBuckets      []float64 `json:"recordsBuckets"`
 	DurationBuckets     []float64 `json:"durationBuckets"`
+	AttributesBuckets   []float64 `json:"attributesBuckets"`
 }
 
 // Config returns the current runtime configuration (monitored attributes and
@@ -255,6 +273,7 @@ func Config() ConfigSnapshot {
 		DepthBuckets:        depthBuckets,
 		RecordsBuckets:      recordsBuckets,
 		DurationBuckets:     durationBuckets,
+		AttributesBuckets:   attributesBuckets,
 	}
 }
 

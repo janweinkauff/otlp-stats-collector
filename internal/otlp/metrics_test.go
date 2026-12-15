@@ -119,7 +119,7 @@ func TestFormatBuckets(t *testing.T) {
 
 func TestConfigureHistogramBucketsNilKeepsDefaults(t *testing.T) {
 	// nil slices must not change the configured buckets
-	ConfigureHistogramBuckets(nil, nil, nil, nil)
+	ConfigureHistogramBuckets(nil, nil, nil, nil, nil)
 	var m dto.Metric
 	if err := recordsPerRequest.WithLabelValues("traces").(prometheus.Histogram).Write(&m); err != nil {
 		t.Fatal(err)
@@ -246,7 +246,7 @@ func TestConfig(t *testing.T) {
 	if len(cfg.MonitoredAttributes) != 2 || cfg.MonitoredAttributes[0] != "env" || cfg.MonitoredAttributes[1] != "service.type" {
 		t.Fatalf("monitored attributes not sorted: %v", cfg.MonitoredAttributes)
 	}
-	if len(cfg.PayloadBuckets) == 0 || len(cfg.DepthBuckets) == 0 || len(cfg.RecordsBuckets) == 0 || len(cfg.DurationBuckets) == 0 {
+	if len(cfg.PayloadBuckets) == 0 || len(cfg.DepthBuckets) == 0 || len(cfg.RecordsBuckets) == 0 || len(cfg.DurationBuckets) == 0 || len(cfg.AttributesBuckets) == 0 {
 		t.Fatalf("buckets missing: %+v", cfg)
 	}
 }

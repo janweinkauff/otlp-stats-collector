@@ -32,6 +32,7 @@ func main() {
 	depthBucketsFlag := flag.String("depth-buckets", "", "comma-separated buckets for message_nesting_depth histogram (default "+otlp.FormatBuckets(otlp.DefaultDepthBuckets)+")")
 	recordsBucketsFlag := flag.String("records-buckets", "", "comma-separated buckets for records_per_request histogram (default "+otlp.FormatBuckets(otlp.DefaultRecordsBuckets)+")")
 	durationBucketsFlag := flag.String("duration-buckets", "", "comma-separated buckets for request_duration_seconds histogram (default "+otlp.FormatBuckets(otlp.DefaultDurationBuckets)+")")
+	attributesBucketsFlag := flag.String("attributes-buckets", "", "comma-separated buckets for attributes_per_item histogram (default "+otlp.FormatBuckets(otlp.DefaultAttributesBuckets)+")")
 	monitorAttrsFlag := flag.String("monitor-attributes", "", "comma-separated attribute keys tracked in otlp_stats_collector_attributes (default: none)")
 	flag.Parse()
 	// Flags take precedence over environment variables.
@@ -39,6 +40,7 @@ func main() {
 	depthBucketsFlag = new(flagOrEnv(*depthBucketsFlag, "OTLP_DEPTH_BUCKETS", "DEPTH_BUCKETS"))
 	recordsBucketsFlag = new(flagOrEnv(*recordsBucketsFlag, "OTLP_RECORDS_BUCKETS", "RECORDS_BUCKETS"))
 	durationBucketsFlag = new(flagOrEnv(*durationBucketsFlag, "OTLP_DURATION_BUCKETS", "DURATION_BUCKETS"))
+	attributesBucketsFlag = new(flagOrEnv(*attributesBucketsFlag, "OTLP_ATTRIBUTES_BUCKETS", "ATTRIBUTES_BUCKETS"))
 	monitorAttrsFlag = new(flagOrEnv(*monitorAttrsFlag, "OTLP_MONITOR_ATTRIBUTES", "MONITOR_ATTRIBUTES"))
 	otlp.ConfigureMonitoredAttributes(splitCSV(*monitorAttrsFlag))
 	payloadBuckets, err := otlp.ParseBuckets(*payloadBucketsFlag)
@@ -61,7 +63,12 @@ func main() {
 		slog.Error("invalid -duration-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultDurationBuckets))
 		os.Exit(1)
 	}
-	otlp.ConfigureHistogramBuckets(payloadBuckets, depthBuckets, recordsBuckets, durationBuckets)
+	attributesBuckets, err := otlp.ParseBuckets(*attributesBucketsFlag)
+	if err != nil {
+		slog.Error("invalid -attributes-buckets", "error", err, "default", otlp.FormatBuckets(otlp.DefaultAttributesBuckets))
+		os.Exit(1)
+	}
+	otlp.ConfigureHistogramBuckets(payloadBuckets, depthBuckets, recordsBuckets, durationBuckets, attributesBuckets)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/traces", handleTraces)
@@ -122,6 +129,7 @@ func handleTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	otlp.RecordStats("traces", int64(len(body)), spans, otlp.TraceDepth(req))
 	otlp.RecordAttributes("traces", otlp.TraceAttributes(req))
+	otlp.RecordTraceAttributeCounts(req)
 	slog.Info("traces received", "spans", spans, "payloadBytes", len(body), "depth", otlp.TraceDepth(req))
 	w.Header().Set("Content-Type", "application/x-protobuf")
 	w.WriteHeader(http.StatusOK)
@@ -157,6 +165,7 @@ func handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	otlp.RecordStats("metrics", int64(len(body)), metrics, otlp.MetricDepth(req))
 	otlp.RecordAttributes("metrics", otlp.MetricAttributes(req))
+	otlp.RecordMetricAttributeCounts(req)
 	slog.Info("metrics received", "metrics", metrics, "payloadBytes", len(body), "depth", otlp.MetricDepth(req))
 	w.Header().Set("Content-Type", "application/x-protobuf")
 	w.WriteHeader(http.StatusOK)
@@ -192,6 +201,7 @@ func handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	otlp.RecordStats("logs", int64(len(body)), entries, otlp.LogDepth(req))
 	otlp.RecordAttributes("logs", otlp.LogAttributes(req))
+	otlp.RecordLogAttributeCounts(req)
 	slog.Info("logs received", "records", entries, "payloadBytes", len(body), "depth", otlp.LogDepth(req))
 	w.Header().Set("Content-Type", "application/x-protobuf")
 	w.WriteHeader(http.StatusOK)
